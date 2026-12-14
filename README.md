@@ -56,7 +56,7 @@ go test ./...
 
 ## Limits and behavior
 
-Uploads must have a `.txt` extension and be no larger than 5 MiB. Each job receives an unguessable random identifier; its input is removed after conversion, and inputs/results and in-memory job records are cleaned up after 24 hours. Results are stored with restrictive file permissions in the application data directory. The generated filename uses the uploaded base name with `.html` in place of `.txt`.
+Uploads must have a `.txt`, `.rtf`, or `.doc` extension and be no larger than 5 MiB. Each job receives an unguessable random identifier; its input is removed after conversion, and inputs/results and in-memory job records are cleaned up after 24 hours. Results are stored with restrictive file permissions in the application data directory. The generated filename uses the uploaded base name with `.html` in place of the source extension.
 
 UTF-8 is detected automatically; other byte sequences are decoded as Windows-1252 by default. For other encodings, choose **Other encoding (preserve bytes for browser decoding)**. The input bytes are passed through unchanged; open the generated file in a browser and manually select its source encoding if needed. The standalone HTML file offers the same option. Arbitrary text encodings cannot be reliably identified automatically.
 
@@ -78,3 +78,7 @@ The body of the generated document is:
 <p>Hello, world!</p>
 <p>This is a second paragraph.</p>
 ```
+
+RTF uploads are converted to plain text before paragraph processing. Formatting, images, and embedded objects are omitted. RTF Unicode escapes and Windows-1252 text are supported; other RTF code pages are not currently decoded.
+
+The Go app converts legacy `.doc` files using the macOS `textutil` command. Text is extracted; document formatting and images are not retained. The standalone browser-only converter accepts `.txt` and `.rtf` files.

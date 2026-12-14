@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -23,7 +25,7 @@ const retention = 24 * time.Hour
 type job struct {
 	mu                                                     sync.RWMutex
 	id, filename, sourcePath, outputPath, errorText, stage string
-	preserveBytes                                          bool
+	preserveBytes, isRTF, isDOC                            bool
 	progress                                               int
 	done                                                   bool
 	updated                                                time.Time
@@ -82,12 +84,12 @@ func (a *application) convert(w http.ResponseWriter, r *http.Request) {
 	}
 	f, header, err := r.FormFile("file")
 	if err != nil {
-		http.Error(w, "Choose a .txt file", 400)
+		http.Error(w, "Choose a .txt, .rtf, or .doc file", 400)
 		return
 	}
 	defer f.Close()
-	if !strings.EqualFold(filepath.Ext(filepath.Base(header.Filename)), ".txt") {
-		http.Error(w, "Only .txt files are accepted", 400)
+	if ext := strings.ToLower(filepath.Ext(filepath.Base(header.Filename))); ext != ".txt" && ext != ".rtf" && ext != ".doc" {
+		http.Error(w, "Only .txt, .rtf, and .doc files are accepted", 400)
 		return
 	}
 	id, err := randomID()
@@ -114,7 +116,7 @@ func (a *application) convert(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Upload is too large or could not be read", 400)
 		return
 	}
-	j := &job{id: id, filename: outName, sourcePath: src, outputPath: dst, stage: "Reading file", progress: 15, updated: time.Now(), preserveBytes: r.FormValue("encoding") == "preserve"}
+	j := &job{id: id, filename: outName, sourcePath: src, outputPath: dst, stage: "Reading file", progress: 15, updated: time.Now(), preserveBytes: r.FormValue("encoding") == "preserve" && strings.EqualFold(filepath.Ext(base), ".txt"), isRTF: strings.EqualFold(filepath.Ext(base), ".rtf"), isDOC: strings.EqualFold(filepath.Ext(base), ".doc")}
 	a.mu.Lock()
 	a.jobs[id] = j
 	a.mu.Unlock()
@@ -149,7 +151,25 @@ func (a *application) run(j *job) {
 		return
 	}
 	set("Detecting paragraphs", 40)
-	paragraphs := detectParagraphs(decodeUploadedText(b, j.preserveBytes))
+	text := decodeUploadedText(b, j.preserveBytes)
+	if j.isRTF {
+		text, err = rtfText(b)
+		if err != nil {
+			j.fail("Invalid or unsupported RTF file")
+			return
+		}
+	}
+	if j.isDOC {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		output, convertErr := exec.CommandContext(ctx, "textutil", "-convert", "txt", "-format", "doc", "-stdout", "--", j.sourcePath).Output()
+		if convertErr != nil || len(output) == 0 {
+			j.fail("Could not convert the .doc file; macOS textutil is required and the document must be valid")
+			return
+		}
+		text = string(output)
+	}
+	paragraphs := detectParagraphs(text)
 	set("Splitting long paragraphs", 60)
 	paragraphs = splitLongParagraphs(paragraphs, a.maxParagraphWords)
 	set("Generating HTML", 80)

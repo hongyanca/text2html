@@ -51,14 +51,14 @@
   <main class="card">
     <p class="eyebrow">TEXT2HTML</p>
     <h1>Turn plain text into HTML</h1>
-    <p class="intro">Choose a .txt file and we’ll format its paragraphs into a clean HTML document.</p>
+    <p class="intro">Choose a .txt or .rtf file and we’ll format its paragraphs into a clean HTML document.</p>
     <form id="convert-form">
-      <input id="file-input" type="file" accept=".txt,text/plain" hidden>
+      <input id="file-input" type="file" accept=".txt,.rtf,text/plain,application/rtf,text/rtf" hidden>
       <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Choose or drop a text file">
         <div class="file-icon">TXT</div>
         <strong>Drop your text file here</strong>
         <span>or <button id="browse" type="button" class="text-button">browse files</button></span>
-        <small id="file-name">Only .txt files, up to 5 MB</small>
+        <small id="file-name">Only .txt and .rtf files, up to 5 MB</small>
       </div>
       <label class="encoding-setting" for="encoding">Source encoding
         <select id="encoding">
@@ -103,10 +103,10 @@
       function chooseFile(file) {
         error.hidden = true;
         if (!file) return;
-        if (!file.name.toLowerCase().endsWith('.txt')) {
+        if (!/\.(txt|rtf)$/i.test(file.name)) {
           selectedFile = null;
           convertButton.disabled = true;
-          error.textContent = 'Please choose a .txt file.';
+          error.textContent = 'Please choose a .txt or .rtf file.';
           error.hidden = false;
           return;
         }
@@ -120,6 +120,39 @@
         selectedFile = file;
         convertButton.disabled = false;
         document.querySelector('#file-name').textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB`;
+      }
+
+      function parseRTF(bytes) {
+        const src = bytesToBinaryString(bytes);
+        if (!src.startsWith('{\\rtf')) throw new Error('Invalid RTF document');
+        const stack = [{ skip: false, uc: 1 }];
+        let out = '', fallback = 0;
+        const decoder = new TextDecoder('windows-1252');
+        const emit = byte => { if (fallback > 0) fallback--; else if (!stack.at(-1).skip) out += byte; };
+        for (let i = 0; i < src.length;) {
+          let c = src[i++], state = stack.at(-1);
+          if (c === '{') { stack.push({ ...state }); continue; }
+          if (c === '}') { if (stack.length === 1) throw new Error('Invalid RTF groups'); stack.pop(); continue; }
+          if (c === '\r' || c === '\n') continue;
+          if (c !== '\\') { emit(c.charCodeAt(0) >= 128 ? decoder.decode(Uint8Array.of(c.charCodeAt(0))) : c); continue; }
+          if (i >= src.length) throw new Error('Invalid RTF escape');
+          c = src[i++];
+          if (c === "'") { const hex = src.slice(i, i + 2); if (!/^[0-9a-f]{2}$/i.test(hex)) throw new Error('Invalid RTF hex escape'); i += 2; emit(decoder.decode(Uint8Array.of(parseInt(hex, 16)))); continue; }
+          if (c === '*') { state.skip = true; continue; }
+          if ('\\{}'.includes(c)) { emit(c); continue; }
+          if (!/[a-z]/.test(c)) { if (c === '~') emit(' '); continue; }
+          const match = /^([a-z]*)(-?\d+)? ?/.exec(src.slice(i));
+          const word = c + match[1]; i += match[0].length; const n = Number(match[2] || 0);
+          if (['fonttbl','colortbl','stylesheet','info','pict','object','header','footer','filetbl','listtable','listoverridetable'].includes(word)) state.skip = true;
+          else if (word === 'uc') state.uc = n;
+          else if (word === 'u' && !state.skip) { out += String.fromCharCode(n & 65535); fallback = state.uc; }
+          else if (!state.skip && word === 'par') out += '\n\n';
+          else if (!state.skip && word === 'line') out += '\n';
+          else if (!state.skip && word === 'tab') out += '\t';
+          else if (word === 'bin') { if (n < 0 || i + n > src.length) throw new Error('Invalid RTF binary data'); i += n; }
+        }
+        if (stack.length !== 1) throw new Error('Invalid RTF groups');
+        return out;
       }
 
       function decodeText(bytes) {
@@ -256,8 +289,9 @@
           setProgress(10, 'Reading file', 'Reading and decoding your file…');
           await nextPaint();
           const sourceBytes = new Uint8Array(await selectedFile.arrayBuffer());
-          const preserveBytes = document.querySelector('#encoding').value === 'preserve';
-          const text = preserveBytes ? bytesToBinaryString(sourceBytes) : decodeText(sourceBytes);
+          const isRTF = /\.rtf$/i.test(selectedFile.name);
+          const preserveBytes = !isRTF && document.querySelector('#encoding').value === 'preserve';
+          const text = isRTF ? parseRTF(sourceBytes) : (preserveBytes ? bytesToBinaryString(sourceBytes) : decodeText(sourceBytes));
           setProgress(30, 'Detecting paragraphs', 'Analyzing blank lines and wrapped text…');
           await nextPaint();
           const paragraphs = detectParagraphs(text);
@@ -267,7 +301,7 @@
           setProgress(80, 'Generating HTML', 'Building the escaped HTML document…');
           await nextPaint();
           const safeName = cleanFilename(selectedFile.name);
-          const htmlName = /\.txt$/i.test(safeName) ? safeName.replace(/\.txt$/i, '.html') : `${safeName || 'converted'}.html`;
+          const htmlName = /\.(txt|rtf)$/i.test(safeName) ? safeName.replace(/\.(txt|rtf)$/i, '.html') : `${safeName || 'converted'}.html`;
           const html = createHTML(htmlName, chunks);
           if (objectURL) URL.revokeObjectURL(objectURL);
           const output = preserveBytes ? encodeHTMLPreservingSourceBytes(html) : html;

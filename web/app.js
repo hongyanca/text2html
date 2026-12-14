@@ -22,8 +22,8 @@
     if (!candidate) return;
     resetConvertButton();
     document.querySelector('#result').hidden = true;
-    if (!candidate.name.toLowerCase().endsWith('.txt')) {
-      file = null; button.disabled = true; error.textContent = 'Please choose a .txt file.'; error.hidden = false; return;
+    if (!/\.(txt|rtf|doc)$/i.test(candidate.name)) {
+      file = null; button.disabled = true; error.textContent = 'Please choose a .txt, .rtf, or .doc file.'; error.hidden = false; return;
     }
     if (candidate.size > 5 * 1024 * 1024) {
       file = null; button.disabled = true; error.textContent = 'The file must be 5 MB or smaller.'; error.hidden = false; return;

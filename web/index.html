@@ -9,14 +9,14 @@
 <body>
   <main class="card">
     <p class="eyebrow">TEXT2HTML</p>
-    <p class="intro">Choose a .txt file and we’ll format its paragraphs into a clean HTML document.</p>
+    <p class="intro">Choose a .txt, .rtf, or .doc file and we’ll format its paragraphs into a clean HTML document.</p>
     <form id="convert-form">
-      <input id="file-input" type="file" accept=".txt,text/plain" hidden>
+      <input id="file-input" type="file" accept=".txt,.rtf,.doc,application/msword,text/plain,application/rtf,text/rtf" hidden>
       <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Choose or drop a text file">
         <div class="file-icon">TXT</div>
         <strong>Drop your text file here</strong>
         <span>or <button id="browse" type="button" class="text-button">browse files</button></span>
-        <small id="file-name">Only .txt files, up to 5 MB</small>
+        <small id="file-name">Only .txt, .rtf, and .doc files, up to 5 MB</small>
       </div>
       <label class="encoding-setting" for="encoding">Source encoding
         <select id="encoding" name="encoding">
